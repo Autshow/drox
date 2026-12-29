@@ -41,7 +41,8 @@ curl -s http://127.0.0.1:8787/v1/chat/completions \
   -d '{"model":"auto","messages":[{"role":"user","content":"hello"}]}'
 
 drox stats                # ledger summary
-open http://127.0.0.1:8787/stats
+open http://127.0.0.1:8787/       # browser chat UI
+open http://127.0.0.1:8787/stats  # dashboard + cost ledger
 ```
 
 Responses carry `X-Drox-Provider`, `X-Drox-Model`, `X-Drox-Attempts` and

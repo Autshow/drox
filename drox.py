@@ -460,7 +460,16 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/stats.json", "/stats/api"):
             self._send_json(200, summarize_ledger(self.server.config["db"]))
             return
-        if path in ("/", "/stats"):
+        if path in ("/", "/chat"):
+            html = render_chat_html(self.server.config)
+            data = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/stats":
             html = render_stats_html(summarize_ledger(self.server.config["db"]), self.server.config)
             data = html.encode("utf-8")
             self.send_response(200)
@@ -746,7 +755,111 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
 
-# --------------------------------------------------------------------------- stats page
+# --------------------------------------------------------------------------- pages
+
+CHAT_TEMPLATE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>drox — chat</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background:#0d1117; color:#e6edf3; margin:0; height:100vh; display:flex; flex-direction:column; }
+header { display:flex; align-items:center; gap:16px; padding:14px 22px; border-bottom:1px solid #21262d; }
+header h1 { font-size:18px; margin:0; }
+.nav a { color:#58a6ff; text-decoration:none; margin-right:14px; font-size:13px; }
+.spacer { flex:1; }
+select, textarea, button { font:inherit; background:#161b22; color:#e6edf3; border:1px solid #30363d; border-radius:8px; }
+select { padding:6px 8px; }
+#log { flex:1; overflow-y:auto; padding:20px 22px; display:flex; flex-direction:column; gap:12px; }
+.msg { max-width:78%; padding:10px 14px; border-radius:10px; white-space:pre-wrap; word-wrap:break-word; }
+.user { align-self:flex-end; background:#1f6feb33; border:1px solid #1f6feb66; }
+.assistant { align-self:flex-start; background:#161b22; border:1px solid #30363d; }
+.error { align-self:flex-start; background:#3d1d1d; border:1px solid #7d2b2b; color:#ffb4b4; }
+.pending { opacity:.6; }
+.meta { display:block; margin-top:6px; font-size:11px; color:#8b949e; }
+.empty { margin:auto; color:#8b949e; text-align:center; }
+#form { display:flex; gap:10px; padding:14px 22px; border-top:1px solid #21262d; }
+#input { flex:1; resize:none; padding:10px 12px; height:52px; }
+#send { padding:0 18px; background:#238636; border-color:#2ea043; cursor:pointer; }
+#send:disabled { opacity:.5; cursor:default; }
+</style></head><body>
+<header>
+  <h1>drox <span class="muted">v__VERSION__</span></h1>
+  <nav class="nav"><a href="/">Chat</a><a href="/stats">Stats</a></nav>
+  <div class="spacer"></div>
+  <label>model <select id="model"><option value="auto">auto</option>__MODEL_OPTIONS__</select></label>
+</header>
+<div id="log"><div class="empty">Ask anything. Drox routes it to a free model and falls back automatically if one fails.</div></div>
+<form id="form">
+  <textarea id="input" placeholder="Type a message… (Enter sends, Shift+Enter newline)" autofocus></textarea>
+  <button id="send" type="submit">Send</button>
+</form>
+<script>
+const log = document.getElementById('log');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const send = document.getElementById('send');
+const modelSel = document.getElementById('model');
+let history = [];
+function add(cls, text, meta) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + cls;
+  wrap.textContent = text;
+  if (meta) { const m = document.createElement('span'); m.className = 'meta'; m.textContent = meta; wrap.appendChild(m); }
+  log.appendChild(wrap);
+  log.scrollTop = log.scrollHeight;
+  return wrap;
+}
+async function submit() {
+  const text = input.value.trim();
+  if (!text || send.disabled) return;
+  const first = log.querySelector('.empty');
+  if (first) first.remove();
+  input.value = '';
+  add('user', text);
+  const msgs = history.concat([{role: 'user', content: text}]);
+  const pending = add('assistant pending', '…');
+  send.disabled = true;
+  const t0 = performance.now();
+  try {
+    const res = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({model: modelSel.value, messages: msgs, stream: false})
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    pending.remove();
+    if (!res.ok) {
+      add('error', (data.error && data.error.message) || ('HTTP ' + res.status));
+      return;
+    }
+    history = msgs.concat([{role: 'assistant', content: data.choices[0].message.content || ''}]);
+    const served = [res.headers.get('X-Drox-Provider'), res.headers.get('X-Drox-Model')].filter(Boolean).join('/') || data.model || '';
+    const toks = data.usage && data.usage.total_tokens ? data.usage.total_tokens + ' tok' : '';
+    add('assistant', data.choices[0].message.content || '', [served, toks, Math.round(performance.now() - t0) + ' ms'].filter(Boolean).join(' · '));
+  } catch (err) {
+    pending.remove();
+    add('error', 'Request failed: ' + err);
+  } finally {
+    send.disabled = false;
+    input.focus();
+  }
+}
+form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+});
+</script>
+</body></html>"""
+
+
+def render_chat_html(cfg: dict) -> str:
+    options = "".join(
+        f'<option value="{escape(m["id"])}">{escape(m["id"])}</option>'
+        for m in cfg.get("models", [])
+    )
+    return CHAT_TEMPLATE.replace("__VERSION__", VERSION).replace("__MODEL_OPTIONS__", options)
 
 
 def render_stats_html(summary: dict, cfg: dict) -> str:
@@ -795,7 +908,9 @@ th {{ color:#8b949e; font-weight:500; font-size:12px; }}
 .tag {{ padding:1px 6px; border-radius:10px; font-size:11px; background:#1f6f43; }}
 .tag.error, .tag.stream_error, .tag.client_disconnect {{ background:#7d2b2b; }}
 .wrap {{ overflow-x:auto; }}
+.nav a {{ color:#58a6ff; text-decoration:none; }}
 </style></head><body>
+<div class="nav"><a href="/">← Chat</a></div>
 <h1>drox <span class="muted">v{VERSION}</span></h1>
 <div class="muted">OpenAI-compatible gateway &middot; cost ledger &middot; auto-refreshes every 30s{budget_line}</div>
 <div class="cards">

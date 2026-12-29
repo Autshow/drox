@@ -411,6 +411,21 @@ class DroxTestCase(unittest.TestCase):
         self.assertIn(b"drox", body)
         self.assertIn(b"mock/fast", body)
 
+    def test_chat_page_is_root(self):
+        base = self.start_drox(self.make_config("http://127.0.0.1:9"))
+        status, body, headers = self.get(base, "/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers.get("Content-Type", ""))
+        self.assertIn(b'id="log"', body)
+        self.assertIn(b"/v1/chat/completions", body)
+        self.assertIn(b"m1", body)
+        status, body, _ = self.get(base, "/chat")
+        self.assertEqual(status, 200)
+        self.assertIn(b"drox", body)
+        status, body, _ = self.get(base, "/stats")
+        self.assertEqual(status, 200)
+        self.assertIn(b'href="/"', body)
+
     def test_budget_cap_returns_402(self):
         def responder(model, body):
             return 200, "application/json", json.dumps(chat_response(model)).encode()
