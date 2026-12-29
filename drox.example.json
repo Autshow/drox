@@ -1,0 +1,70 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "db": "~/.local/share/drox/ledger.db",
+  "timeout_seconds": 90,
+  "max_body_bytes": 8388608,
+  "api_key_env": "DROX_API_KEY",
+  "monthly_budget_usd": 0,
+  "providers": {
+    "openrouter": {
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "auth_file_key": "openrouter",
+      "headers": {
+        "HTTP-Referer": "https://localhost/drox",
+        "X-Title": "drox"
+      }
+    }
+  },
+  "models": [
+    {
+      "id": "glm-5.3",
+      "upstream": "z-ai/glm-5.3:free",
+      "provider": "openrouter",
+      "context": 1048576,
+      "pricing": { "in": 0, "out": 0 },
+      "tags": ["tools", "fallback"]
+    },
+    {
+      "id": "nemotron-lightning",
+      "upstream": "nvidia/nemotron-3.5-lightning:free",
+      "provider": "openrouter",
+      "context": 1000000,
+      "pricing": { "in": 0, "out": 0 },
+      "tags": ["default", "fast"]
+    },
+    {
+      "id": "flint",
+      "upstream": "recursive/flint-v1.1:free",
+      "provider": "openrouter",
+      "context": 262144,
+      "pricing": { "in": 0, "out": 0 },
+      "tags": ["code", "fallback"]
+    },
+    {
+      "id": "nemotron-ultra",
+      "upstream": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "provider": "openrouter",
+      "context": 1000000,
+      "pricing": { "in": 0, "out": 0 },
+      "tags": ["reasoning", "long"]
+    },
+    {
+      "id": "nemotron-super",
+      "upstream": "nvidia/nemotron-3.5-super-vl:free",
+      "provider": "openrouter",
+      "context": 1000000,
+      "pricing": { "in": 0, "out": 0 },
+      "tags": ["vision", "long"]
+    }
+  ],
+  "routes": {
+    "auto": {
+      "long_context_tokens": 30000,
+      "long_on_image": true,
+      "default": ["nemotron-lightning", "flint", "glm-5.3"],
+      "long": ["nemotron-ultra", "nemotron-super", "nemotron-lightning"]
+    }
+  }
+}
