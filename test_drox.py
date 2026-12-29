@@ -418,6 +418,8 @@ class DroxTestCase(unittest.TestCase):
         self.assertIn("text/html", headers.get("Content-Type", ""))
         self.assertIn(b'id="log"', body)
         self.assertIn(b"/v1/chat/completions", body)
+        self.assertIn(b"localStorage", body)
+        self.assertIn(b'id="new"', body)
         self.assertIn(b"m1", body)
         status, body, _ = self.get(base, "/chat")
         self.assertEqual(status, 200)

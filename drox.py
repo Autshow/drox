@@ -782,11 +782,13 @@ select { padding:6px 8px; }
 #input { flex:1; resize:none; padding:10px 12px; height:52px; }
 #send { padding:0 18px; background:#238636; border-color:#2ea043; cursor:pointer; }
 #send:disabled { opacity:.5; cursor:default; }
+#new { padding:6px 10px; cursor:pointer; }
 </style></head><body>
 <header>
   <h1>drox <span class="muted">v__VERSION__</span></h1>
-  <nav class="nav"><a href="/">Chat</a><a href="/stats">Stats</a></nav>
+  <nav class="nav"><a href="/">Chat</a><a href="/stats" target="_blank" rel="noopener">Stats ↗</a></nav>
   <div class="spacer"></div>
+  <button id="new" type="button">New chat</button>
   <label>model <select id="model"><option value="auto">auto</option>__MODEL_OPTIONS__</select></label>
 </header>
 <div id="log"><div class="empty">Ask anything. Drox routes it to a free model and falls back automatically if one fails.</div></div>
@@ -800,8 +802,21 @@ const form = document.getElementById('form');
 const input = document.getElementById('input');
 const send = document.getElementById('send');
 const modelSel = document.getElementById('model');
+const newBtn = document.getElementById('new');
+const STORAGE_KEY = 'drox.chat.v1';
 let history = [];
-function add(cls, text, meta) {
+let ui = [];
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({history, ui})); } catch (e) {}
+}
+function emptyNote() {
+  const d = document.createElement('div');
+  d.className = 'empty';
+  d.textContent = 'Ask anything. Drox routes it to a free model and falls back automatically if one fails.';
+  log.appendChild(d);
+  return d;
+}
+function render(cls, text, meta) {
   const wrap = document.createElement('div');
   wrap.className = 'msg ' + cls;
   wrap.textContent = text;
@@ -810,6 +825,24 @@ function add(cls, text, meta) {
   log.scrollTop = log.scrollHeight;
   return wrap;
 }
+function add(cls, text, meta) {
+  ui.push({cls, text, meta: meta || ''});
+  save();
+  return render(cls, text, meta);
+}
+function restore() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (Array.isArray(data.history)) history = data.history;
+    if (Array.isArray(data.ui)) {
+      for (const m of data.ui) render(m.cls, m.text, m.meta);
+    }
+  } catch (e) {}
+}
+restore();
+if (!log.children.length) emptyNote();
 async function submit() {
   const text = input.value.trim();
   if (!text || send.disabled) return;
@@ -818,7 +851,9 @@ async function submit() {
   input.value = '';
   add('user', text);
   const msgs = history.concat([{role: 'user', content: text}]);
-  const pending = add('assistant pending', '…');
+  history = msgs;
+  save();
+  const pending = render('assistant pending', '…');
   send.disabled = true;
   const t0 = performance.now();
   try {
@@ -834,10 +869,11 @@ async function submit() {
       add('error', (data.error && data.error.message) || ('HTTP ' + res.status));
       return;
     }
-    history = msgs.concat([{role: 'assistant', content: data.choices[0].message.content || ''}]);
+    const reply = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+    history.push({role: 'assistant', content: reply});
     const served = [res.headers.get('X-Drox-Provider'), res.headers.get('X-Drox-Model')].filter(Boolean).join('/') || data.model || '';
     const toks = data.usage && data.usage.total_tokens ? data.usage.total_tokens + ' tok' : '';
-    add('assistant', data.choices[0].message.content || '', [served, toks, Math.round(performance.now() - t0) + ' ms'].filter(Boolean).join(' · '));
+    add('assistant', reply, [served, toks, Math.round(performance.now() - t0) + ' ms'].filter(Boolean).join(' · '));
   } catch (err) {
     pending.remove();
     add('error', 'Request failed: ' + err);
@@ -846,6 +882,15 @@ async function submit() {
     input.focus();
   }
 }
+newBtn.addEventListener('click', () => {
+  if (ui.length && !confirm('Start a new chat? This clears the current conversation.')) return;
+  history = [];
+  ui = [];
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  log.innerHTML = '';
+  emptyNote();
+  input.focus();
+});
 form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
